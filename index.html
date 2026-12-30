@@ -442,57 +442,56 @@ function buildTrack(mode,mapIdx){
      const flag=new THREE.Mesh(new THREE.PlaneGeometry(2.2,1.4),new THREE.MeshBasicMaterial({map:flagTex,side:THREE.DoubleSide}));
      flag.position.set(sg*(W+1.6)+ (sg>0?1.1:-1.1),9.6,0);bannerGrp.add(flag);});
    g.add(bannerGrp);}
-  /* barriers: posts + rail segments every few samples */
-  const railMat=new THREE.MeshStandardMaterial({color:night?0x39415c:0xd8dde6,roughness:.45,metalness:.55,
-    emissive:night?map.accent:0x000000,emissiveIntensity:night?.07:0});
-  const postGeo=new THREE.BoxGeometry(.13,2.35,.13),railGeo=new THREE.BoxGeometry(.07,.11,1);
-  const step=6,count=Math.floor(N/step);
-  const rails=new THREE.InstancedMesh(railGeo,railMat,count*4),posts=new THREE.InstancedMesh(postGeo,postMat,count*2);
-  const barrierGeo=new THREE.BoxGeometry(.55,.62,1);
-  const barrierR=new THREE.InstancedMesh(barrierGeo,new THREE.MeshStandardMaterial({color:0xd92323,roughness:.7}),count);
-  const barrierW=new THREE.InstancedMesh(barrierGeo,new THREE.MeshStandardMaterial({color:0xf2f4f8,roughness:.7}),count);
-  let biR=0,biW=0;
-  const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),SC=new THREE.Vector3();
-  let ri=0;
-  for(let i=0;i<N;i+=step){const p=pts[i],t=trackTan[i];
-    const j=(i+step)%N,q=pts[j],tq=trackTan[j];
-    [-1,1].forEach(s=>{const off=s*(W+2.3);
-      /* segment between consecutive offset points: ends meet exactly,
-         nothing points into the track at corners */
-      const ax=p.x+t.z*off,az=p.z-t.x*off,bx=q.x+tq.z*off,bz=q.z-tq.x*off;
-      const segLen=Math.hypot(bx-ax,bz-az);
-      E.set(0,Math.atan2(bx-ax,bz-az),0);Q.setFromEuler(E);
-      V.set((ax+bx)/2,.78,(az+bz)/2);SC.set(1,1,segLen);M.compose(V,Q,SC);rails.setMatrixAt(ri*2,M);
-      V.y=1.55;M.compose(V,Q,SC);rails.setMatrixAt(ri*2+1,M);
-      V.set(ax,1.2,az);SC.set(1,1,1);M.compose(V,Q,SC);posts.setMatrixAt(ri,M);
-      ri++;});}
-  barrierR.count=biR;barrierW.count=biW;barrierR.castShadow=barrierW.castShadow=S.quality>0;
-  /* continuous barrier walls replace segmented blocks (no gaps/flicker) */
+  /* ONE fence system only (v2): red/white barrier wall + chain-link panel
+     directly above it in the SAME plane, posts + single top rail just
+     behind. No duplicate mid-rails, no second fence layer, nothing
+     coplanar -> no flicker / z-fighting / "extra fences".
+     Offset points use a smoothed normal so tight corners stay smooth
+     instead of spiking into the track. */
+  const FENCE_OFF=W+1.85;
+  const offPt=(i,off)=>{let tx=0,tz=0;
+    for(let k=-3;k<=3;k++){const t=trackTan[((i+k)%N+N)%N];tx+=t.x;tz+=t.z;}
+    const m=Math.hypot(tx,tz)||1;tx/=m;tz/=m;
+    const pp=pts[((i%N)+N)%N];
+    return [pp.x+tz*off,pp.z-tx*off];};
   {const wallTex=canvasTex(128,64,(x,w,h)=>{x.fillStyle="#f2f4f8";x.fillRect(0,0,w,h);x.fillStyle="#d92323";x.fillRect(0,0,w/2,h);x.fillStyle="rgba(0,0,0,.18)";x.fillRect(0,h-10,w,10);});
    const wallMat=new THREE.MeshStandardMaterial({map:wallTex,roughness:.65,side:THREE.DoubleSide});
-   [-1,1].forEach(sgn=>{const off=sgn*(W+1.85),pos=[],uv=[],idx=[];
-     for(let i=0;i<=N;i++){const pp=pts[i%N],tt=trackTan[i%N];
-       pos.push(pp.x+tt.z*off,0,pp.z-tt.x*off,pp.x+tt.z*off,.68,pp.z-tt.x*off);
-       const v=i/N*trackLen/6;uv.push(v,0,v,1);
-       if(i<N){const a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3);}}
-     const geo=new THREE.BufferGeometry();
-     geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
-     geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
-     const wall=new THREE.Mesh(geo,wallMat);wall.castShadow=S.quality>0;wall.receiveShadow=true;g.add(wall);});}
-  { /* chain-link fence panels between posts */
-    const fenceMat=new THREE.MeshBasicMaterial({map:chainTex,transparent:true,opacity:.34,
-      side:THREE.DoubleSide,depthWrite:false});
-    [-1,1].forEach(sgn=>{const off=sgn*(W+2.3),pos=[],uv=[],idx=[];
-      for(let i=0;i<=N;i++){const p=pts[i%N],t=trackTan[i%N];
-        pos.push(p.x+t.z*off,.72,p.z-t.x*off,p.x+t.z*off,2.32,p.z-t.x*off);
-        const v=i/N*trackLen/1.4;uv.push(v,0,v,1.15);
-        if(i<N){const a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3);}}
-      const geo=new THREE.BufferGeometry();
-      geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
-      geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);
-      g.add(new THREE.Mesh(geo,fenceMat));});
-  }
-  rails.castShadow=posts.castShadow=S.quality>0;g.add(rails);g.add(posts);
+   const fenceMat=new THREE.MeshBasicMaterial({map:chainTex,transparent:true,opacity:.42,
+     side:THREE.DoubleSide,depthWrite:false});
+   [-1,1].forEach(sgn=>{
+     const mkRibbon=(y0,y1,mat,vScale,v1)=>{
+       const pos=[],uv=[],idx=[];
+       for(let i=0;i<=N;i++){const [x,z]=offPt(i,sgn*FENCE_OFF);
+         pos.push(x,y0,z,x,y1,z);
+         const v=i/N*trackLen/vScale;uv.push(v,0,v,v1);
+         if(i<N){const a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3);}}
+       const geo=new THREE.BufferGeometry();
+       geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+       geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);
+       geo.computeVertexNormals();
+       const mesh=new THREE.Mesh(geo,mat);mesh.castShadow=false;mesh.receiveShadow=true;g.add(mesh);};
+     mkRibbon(0,.68,wallMat,6,1);          /* barrier wall */
+     mkRibbon(.68,2.3,fenceMat,1.4,1.16);  /* chain-link above it, same plane */
+   });
+   /* posts + ONE top rail, 0.24m behind the fence plane */
+   const railMat=new THREE.MeshStandardMaterial({color:night?0x39415c:0xd8dde6,roughness:.45,metalness:.55,
+     emissive:night?map.accent:0x000000,emissiveIntensity:night?.07:0});
+   const step=3,count=Math.ceil(N/step);
+   const posts=new THREE.InstancedMesh(new THREE.BoxGeometry(.13,2.35,.13),postMat,count*2);
+   const rails=new THREE.InstancedMesh(new THREE.BoxGeometry(.07,.09,1),railMat,count*2);
+   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),V=new THREE.Vector3(),SC=new THREE.Vector3();
+   let ri=0;
+   for(let i=0;i<N;i+=step){const j=(i+step)%N;
+     [-1,1].forEach(sgn=>{const off=sgn*(FENCE_OFF+.24);
+       const [ax,az]=offPt(i,off),[bx,bz]=offPt(j,off);
+       const segLen=Math.hypot(bx-ax,bz-az);
+       E.set(0,Math.atan2(bx-ax,bz-az),0);Q.setFromEuler(E);
+       V.set(ax,1.17,az);SC.set(1,1,1);M.compose(V,Q,SC);posts.setMatrixAt(ri,M);
+       V.set((ax+bx)/2,2.32,(az+bz)/2);SC.set(1,1,segLen);M.compose(V,Q,SC);rails.setMatrixAt(ri,M);
+       ri++;});}
+   posts.count=ri;rails.count=ri;
+   posts.castShadow=rails.castShadow=S.quality>0;
+   g.add(posts);g.add(rails);}
   /* street lights */
   if(night||map.props==="coast"){
     const lampMat=new THREE.MeshBasicMaterial({color:night?0xbfe6ff:0xffd9a0});
@@ -1127,8 +1126,14 @@ function stepCar(r,inp,dt){
 }
 function nearestIdx(r,full){
   const pts=track.pts;let best=r.idx||0,bd=1e18;
-  const from=full?0:r.idx-55,to=full?N:r.idx+55;
-  for(let i=from;i<to;i++){const j=((i%N)+N)%N,dx=pts[j].x-r.x,dz=pts[j].z-r.z,d=dx*dx+dz*dz;
+  const from=full?0:r.idx-20,to=full?N:r.idx+20; /* tight: adjacent hairpin leg must not steal nearest */
+  const seg=track.len/N;
+  for(let i=from;i<to;i++){const j=((i%N)+N)%N,dx=pts[j].x-r.x,dz=pts[j].z-r.z;
+    /* continuity penalty: at a hairpin the folded centreline is equally
+       close, and plain nearest-distance used to steal the car to the
+       wrong leg (teleport + opposite-fence hit). Prefer staying near
+       the previous index. */
+    const jump=full?0:(i-r.idx)*seg*.55,d=dx*dx+dz*dz+jump*jump;
     if(d<bd){bd=d;best=j;}}
   const prev=r.idx;
   if(prev!==undefined&&prev>N-90&&best<90)r.lap++;
@@ -1140,33 +1145,93 @@ function nearestIdx(r,full){
   return best;
 }
 function collideTrack(r){
-  const W=track.width/2+.7; /* inside fence/barrier */
-  if(Math.abs(r.latOff)>W){
-    const p=track.pts[r.idx],t=trackTan[r.idx],s=Math.sign(r.latOff);
-    r.x=p.x+t.z*s*W;r.z=p.z-t.x*s*W;
-    const rx=t.z,rz=-t.x;               /* track right vector */
-    const vr=(r.vx*rx+r.vz*rz)*s;       /* outward speed into fence */
-    const vt=r.vx*t.x+r.vz*t.z;         /* along-track speed */
+  /* Fence face is at width/2+1.85 (visual barrier). Limit the car CENTRE
+     by its oriented half-extent so nose/tail/side just touch the fence
+     at any angle, forward or reversing. */
+  const fenceOff=track.width/2+1.85;
+  const p=track.pts[r.idx],t=trackTan[r.idx],rx=t.z,rz=-t.x;
+  const dx=r.x-p.x,dz=r.z-p.z;
+  const lat=dx*rx+dz*rz,along=dx*t.x+dz*t.z;
+  const fx=Math.sin(r.heading),fz=Math.cos(r.heading);
+  const cosD=Math.abs(fx*t.x+fz*t.z),sinD=Math.abs(fx*rx+fz*rz);
+  const extent=1.08*cosD+2.45*sinD;          /* half width / half length */
+  const limit=Math.max(2.5,fenceOff-extent);
+  if(Math.abs(lat)>limit){
+  const s=Math.sign(lat);
+  /* Keep the along-track coordinate: only pull the car back sideways.
+     (Old code snapped the car onto the nearest sample point, which
+     jumped it forward/backward -- worst when reversing.) */
+  r.x=p.x+t.x*along+rx*s*limit;
+  r.z=p.z+t.z*along+rz*s*limit;
+  const vr=(r.vx*rx+r.vz*rz)*s;             /* outward speed into fence */
+  const vt=r.vx*t.x+r.vz*t.z;                /* along-track speed (+fwd/-rev) */
+  if(vr>0){
     const speed=Math.max(1,Math.hypot(r.vx,r.vz));
-    if(vr>0){
-      const angle=vr/speed;             /* 0 = light scrape, 1 = head-on */
-      /* slide along fence: keep along-track speed, lose a little to
-         friction; loss grows with hit angle. Only hard head-on hits
-         slow you strongly. Tiny bounce only on hard hits. */
-      const keep=1-(.03+.5*angle*angle);
-      const bounce=angle>.55?vr*.14:0;
-      r.vx=t.x*vt*keep-rx*s*bounce;
-      r.vz=t.z*vt*keep-rz*s*bounce;
-      /* gently align nose with track on scrape, never spin */
-      const trackAng=Math.atan2(t.x,t.z);
-      const dirAng=vt>=0?trackAng:trackAng+Math.PI;
-      r.heading=wrapAngle(r.heading+wrapAngle(dirAng-r.heading)*Math.min(.35,.06+angle*.3));
-      if(r.isLocal&&vr>3){thud();shake=Math.min(1,shake+angle*.55);}
-      if(vr>2)puff(r.x,.4,r.z,.6,race.mode==="drift");
-      r.fenceHit={vr:+vr.toFixed(2),angle:+angle.toFixed(3),keep:+keep.toFixed(3)};
-    }
-    nearestIdx(r);
+    const angle=vr/speed;                    /* 0 = light scrape, 1 = head-on */
+    const keep=1-(.02+.35*angle*angle);      /* slide, lose a little */
+    const bounce=angle>.55?vr*.12:0;         /* tiny bounce, hard hits only */
+    r.vx=t.x*vt*keep-rx*s*bounce;
+    r.vz=t.z*vt*keep-rz*s*bounce;
+    /* Gently align the nose with the track direction NEAREST the current
+       heading. Never flip the car around when reversing into the fence. */
+    const trackAng=Math.atan2(t.x,t.z);
+    const opts=[trackAng,trackAng+Math.PI];
+    const dirAng=Math.abs(wrapAngle(opts[0]-r.heading))<=Math.abs(wrapAngle(opts[1]-r.heading))?opts[0]:opts[1];
+    r.heading=wrapAngle(r.heading+wrapAngle(dirAng-r.heading)*(vt>=0?Math.min(.3,.08+angle*.25):Math.min(.12,.02+angle*.08)));
+    if(r.isLocal&&vr>3){thud();shake=Math.min(1,shake+angle*.5);}
+    if(vr>2)puff(r.x,.4,r.z,.6,race.mode==="drift");
+    r.fenceHit={vr:+vr.toFixed(2),angle:+angle.toFixed(3),keep:+keep.toFixed(3),rev:vt<0};
   }
+  r.latOff=s*limit;
+  }
+  /* Segment collision against the actual fence polyline. Centreline
+     distance alone lets a car cross the fence at a tight bend, where
+     the offset fence curve cuts across the car's straight path. */
+  for(let iter=0;iter<2;iter++){
+    let worst=null;
+    for(let i=r.idx-30;i<r.idx+30;i++){
+      const i0=((i%N)+N)%N,i1=(i0+1)%N;
+      const pA=track.pts[i0],pB=track.pts[i1],tA=trackTan[i0],tB=trackTan[i1];
+      for(const sgn of[-1,1]){
+        const ax=pA.x+tA.z*sgn*fenceOff,az=pA.z-tA.x*sgn*fenceOff;
+        const bx=pB.x+tB.z*sgn*fenceOff,bz=pB.z-tB.x*sgn*fenceOff;
+        const abx=bx-ax,abz=bz-az,ab2=abx*abx+abz*abz||1;
+        let u=((r.x-ax)*abx+(r.z-az)*abz)/ab2;u=Math.max(0,Math.min(1,u));
+        const cx=ax+abx*u,cz=az+abz*u;
+        let nx=r.x-cx,nz=r.z-cz;const dist=Math.hypot(nx,nz);
+        const segLen=Math.sqrt(ab2),stx=abx/segLen,stz=abz/segLen;
+        const clear=1.22; /* capsule radius: smooth push-out, no pop when rotating */
+        if(dist>=clear)continue;
+        /* only resolve from the track side of this fence segment */
+        const inwardX=-sgn*tA.z,inwardZ=sgn*tA.x;
+        if(dist>.001&&(nx*inwardX+nz*inwardZ)<-clear*.35)continue;
+        const pen=clear-dist;
+        if(!worst||pen>worst.pen)worst={pen,cx,cz,nx,nz,dist,clear,stx,stz,inwardX,inwardZ};
+      }
+    }
+    if(!worst)break;
+    let nx,nz;
+    if(worst.dist>.001){nx=worst.nx/worst.dist;nz=worst.nz/worst.dist;}
+    else{nx=worst.inwardX;nz=worst.inwardZ;}
+    r.x=worst.cx+nx*worst.clear;r.z=worst.cz+nz*worst.clear;
+    const vn=r.vx*nx+r.vz*nz;              /* <0 = moving into fence */
+    if(vn<0){
+      const speed=Math.max(1,Math.hypot(r.vx,r.vz)),angle=Math.min(1,-vn/speed);
+      const txv=r.vx-nx*vn,tzv=r.vz-nz*vn; /* tangential (slide) part */
+      const keep=1-(.02+.35*angle*angle);
+      const bounce=angle>.55?-vn*.12:0;
+      r.vx=txv*keep+nx*bounce;r.vz=tzv*keep+nz*bounce;
+      const segAng=Math.atan2(worst.stx,worst.stz);
+      const opts=[segAng,segAng+Math.PI];
+      const dirAng=Math.abs(wrapAngle(opts[0]-r.heading))<=Math.abs(wrapAngle(opts[1]-r.heading))?opts[0]:opts[1];
+      const vt2=r.vx*worst.stx+r.vz*worst.stz;
+      r.heading=wrapAngle(r.heading+wrapAngle(dirAng-r.heading)*(vt2>=0?Math.min(.3,.08+angle*.25):Math.min(.12,.02+angle*.08)));
+      if(r.isLocal&&-vn>3){thud();shake=Math.min(1,shake+angle*.5);}
+      if(-vn>2)puff(r.x,.4,r.z,.6,race.mode==="drift");
+      r.fenceHit={vr:+(-vn).toFixed(2),angle:+angle.toFixed(3),keep:+keep.toFixed(3),rev:(r.vf||0)<0,seg:true};
+    }
+  }
+  nearestIdx(r);
 }
 function collideCars(list){
   for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
@@ -1574,6 +1639,19 @@ function stepCamera(dt){
     const velAng=r.speed>6?Math.atan2(r.vx,r.vz):r.heading;
     const camAng=r.heading+wrapAngle(velAng-r.heading)*.42;
     want=new THREE.Vector3(r.x-Math.sin(camAng)*back,up,r.z-Math.cos(camAng)*back);
+    /* clamp camera inside the fence line (reversing toward a fence used
+       to push the camera through it) */
+    {let best=r.idx,bd=1e18;
+     for(let i=r.idx-90;i<r.idx+90;i++){const j=((i%N)+N)%N,pp=track.pts[j];
+       const ddx=pp.x-want.x,ddz=pp.z-want.z,d=ddx*ddx+ddz*ddz;
+       if(d<bd){bd=d;best=j;}}
+     const pp=track.pts[best],tt=trackTan[best],rrx=tt.z,rrz=-tt.x;
+     const cdx=want.x-pp.x,cdz=want.z-pp.z;
+     const clat=cdx*rrx+cdz*rrz,calong=cdx*tt.x+cdz*tt.z;
+     const clim=track.width/2+1.2;
+     if(Math.abs(clat)>clim){const cs=Math.sign(clat);
+       want.x=pp.x+tt.x*calong+rrx*cs*clim;
+       want.z=pp.z+tt.z*calong+rrz*cs*clim;}}
     camera.position.lerp(want,Math.min(1,dt*(camMode===2?4.5:6.5)));
     look=new THREE.Vector3(r.x+fx*9,1.5,r.z+fz*9);}
   if(shake>0){shake=Math.max(0,shake-dt*2.4);
@@ -1590,7 +1668,7 @@ function loop(now){
   let dt=Math.min(.05,(now-lastT)/1000);lastT=now;
   if(race.active&&!paused){
     /* fixed-ish substeps keep physics stable on slow frames */
-    const steps=dt>.022?2:1;
+    const steps=Math.max(1,Math.min(6,Math.ceil(dt/.008)));
     for(let i=0;i<steps;i++)stepRace(dt/steps);
   }else if(!race.active){stepSmoke(dt);stepRain(dt,camera.position.x,camera.position.z);}
   stepCamera(dt);stepAudio();
